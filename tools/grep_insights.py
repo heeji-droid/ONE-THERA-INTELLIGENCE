@@ -9,6 +9,20 @@
 그래서 **고르지 않는다**: 칸 목록을 `schema/atomic_insight.schema.json`에서 만든다.
 목록을 손으로 적을 자리가 없으면 짧아질 수 없다.
 
+2026-12-06: 이 도구의 **기본값이 같은 실패를 한 번 더 냈다.** 처음 판은 대소문자를
+구분하는 것이 기본이었고, 그래서 `PRNewswire`가 **0건**으로 나왔다 — 저장소에는
+그 문자열이 **25건** 있다(`-i`). **칸을 고르는 자리는 없앴고 대소문자를 고르는 자리를
+남긴 것이다.** 데스크 XI이 찾았고(`AI-2026-1066`) **도구를 고치지 않고 건의로 남겼다.**
+**그래서 기본값을 뒤집었다: 대소문자를 무시하는 것이 기본이고, 구분은 `--case-sensitive`다.**
+**빠지는 쪽이 더 해로우므로 기본값은 안전한 방향이어야 한다.**
+
+경계도 같은 자리다: 맨 부분문자열은 긴 문자열의 일부에 걸린다(`580`이 `NCT07580911`에).
+**숫자나 짧은 토큰을 셀 때는 `--regex`로 경계를 둔다** — 그러지 않은 수와 그런 수를
+같은 표에 놓지 않는다(2026-12-06에 `1068`이 그 둘을 비교했다).
+
+`related_signal`(연결된 레코드 ID)도 칸 목록에 있으므로, **'이 기록을 인용한 다른 기록이
+있는가'는 그 ID를 그냥 찾으면 답이 나온다.**
+
 쓰는 법
 -------
   python3 tools/grep_insights.py '0910-AI90'              # 부분문자열, 모든 칸
@@ -78,7 +92,10 @@ def main():
     ap = argparse.ArgumentParser(add_help=True)
     ap.add_argument("term", nargs="?", help="찾을 부분문자열 (또는 --regex 와 함께 쓸 패턴)")
     ap.add_argument("--regex", action="store_true", help="term 을 정규식으로 쓴다")
-    ap.add_argument("-i", "--ignore-case", action="store_true")
+    ap.add_argument("-i", "--ignore-case", action="store_true",
+                    help="(이제 기본값이다 — 호환을 위해 남겨 둔다)")
+    ap.add_argument("--case-sensitive", action="store_true",
+                    help="대소문자를 구분한다. 기본은 무시다 — 구분이 0건을 만든 적이 있다")
     ap.add_argument("--fields", help="쉼표로 구분한 칸 목록으로 좁힌다 (기본은 스키마의 전부)")
     ap.add_argument("--by-field", action="store_true", help="칸별로 어느 레코드가 걸렸는지 찍는다")
     ap.add_argument("--list-fields", action="store_true", help="스키마의 문자열 칸을 찍고 끝낸다")
@@ -103,7 +120,7 @@ def main():
         fields = chosen
         print(f"※ 칸을 {len(fields)}개로 좁혔다 — 좁힌 목록으로 센 0건은 전부가 아니다.\n")
 
-    flags = re.IGNORECASE if args.ignore_case else 0
+    flags = 0 if args.case_sensitive else re.IGNORECASE
     pat = re.compile(args.term if args.regex else re.escape(args.term), flags)
 
     recs = load(args.files)
@@ -115,7 +132,15 @@ def main():
             for f in where:
                 per_field.setdefault(f, []).append(rec["id"])
 
-    print(f"레코드 {len(recs)}건 · 칸 {len(fields)}개 · 걸린 레코드 {len(hits)}건\n")
+    mode = "대소문자 구분" if args.case_sensitive else "대소문자 무시(기본)"
+    kind = "정규식" if args.regex else "부분문자열"
+    print(f"레코드 {len(recs)}건 · 칸 {len(fields)}개 · {mode} · {kind} · "
+          f"걸린 레코드 {len(hits)}건")
+    if args.case_sensitive:
+        print("※ 대소문자를 구분했다 — 이 0건은 표기 하나에 대한 0건이다.")
+    if not args.regex and len(args.term) <= 4:
+        print("※ 짧은 부분문자열이다 — 긴 토큰 안에 걸릴 수 있다. 경계가 필요하면 --regex 를 쓴다.")
+    print()
     for rid, where in hits:
         print(f"  {rid}  ({', '.join(where)})")
     if args.by_field and per_field:
