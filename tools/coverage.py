@@ -24,6 +24,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 VOCAB = yaml.safe_load((ROOT / "schema" / "vocabularies.yaml").read_text())
 DRIVES = [d["id"] for d in VOCAB["human_drive"]]
 INDUSTRIES = VOCAB["industries"]
+# 자사 산업. cross_industry 는 "타 산업"의 칸이므로 여기에는 들어오지 않는다.
+HOME_INDUSTRY = "beauty"
 
 STALE_DAYS = 120        # 이 기간 넘게 갱신 안 된 drive는 신선도 결핍
 THIN = 3                # drive당 최소 인사이트 수
@@ -106,8 +108,13 @@ def analyse(recs: list[dict]) -> dict:
                          f"'{drive}'가 {age}일째 갱신되지 않았다. 여전히 유효한지 재확인하라"))
 
     unverified = [r["id"] for r in recs if r["verification_status"] == "unverified"]
+    # cross_industry 는 스키마가 "같은 motivation이 관찰된 *타* 산업"으로 정의한다.
+    # 자사 산업은 정의상 그 칸에 들어가지 않으므로, 빈 칸으로 세면 영구히 0건으로 찍힌다.
+    # 그 0건은 쿼리로 열리지 않는 종류이고, 수집 지시로 내보내면 과녁이 아닌 것을 과녁으로 만든다.
+    # (2026-12-10: 데스크 XII가 AI-2026-1113에서 결함으로 보고했다.)
     industry_gaps = [i for i in INDUSTRIES
-                     if not any(i in r.get("cross_industry", []) for r in recs)]
+                     if i != HOME_INDUSTRY
+                     and not any(i in r.get("cross_industry", []) for r in recs)]
 
     return {
         "horizon": horizon.isoformat(),
@@ -117,6 +124,7 @@ def analyse(recs: list[dict]) -> dict:
                  for p, d, k, m in sorted(gaps, key=lambda g: -g[0])],
         "unverified": unverified,
         "untouched_industries": industry_gaps,
+        "home_industry": HOME_INDUSTRY,
     }
 
 
@@ -153,6 +161,10 @@ def main() -> int:
                   f"{', '.join(r['industries']) or '—'}{mark}")
         if rep["untouched_industries"]:
             print(f"\n한 번도 안 본 산업: {', '.join(rep['untouched_industries'])}")
+        print(f"※ 자사 산업 '{rep['home_industry']}'는 이 목록에서 제외된다 — "
+              f"cross_industry 는 '타 산업'의 칸이므로 정의상 0건이고 쿼리로 열리지 않는다.")
+        print(f"※ 이 집계의 분모는 인자로 준 파일뿐이다({rep['total']}건). "
+              f"저장소 전체로 세면 결과가 달라질 수 있다 — 2026-12-10에 travel 이 그랬다.")
         if rep["unverified"]:
             print(f"미검증 인사이트 {len(rep['unverified'])}건 — 원문 확인 대기")
         print()
