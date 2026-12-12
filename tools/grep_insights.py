@@ -140,6 +140,16 @@ def main():
         print("※ 대소문자를 구분했다 — 이 0건은 표기 하나에 대한 0건이다.")
     if not args.regex and len(args.term) <= 4:
         print("※ 짧은 부분문자열이다 — 긴 토큰 안에 걸릴 수 있다. 경계가 필요하면 --regex 를 쓴다.")
+    # 한 칸이 걸린 레코드의 대부분을 차지하면 그 칸의 상용구일 수 있다.
+    # 2026-12-12: 'NielsenIQ' 126건 가운데 113건이 note 였고, 그 가운데 104건이
+    # egress 차단 호스트를 열거하는 상용구였다(내용은 22건). 호스트 이름 검색 전부에
+    # 같은 일이 일어난다. 경고가 아니라 수로 적는다 — 고르게 하는 경고는 지나간다.
+    if hits:
+        top = max(per_field, key=lambda k: len(per_field[k]))
+        share = len(per_field[top]) / len(hits)
+        print(f"※ 가장 많이 걸린 칸: {top} {len(per_field[top])}/{len(hits)}"
+              f" ({share*100:.0f}%)" + ("  ← 한 칸에 몰려 있다. 그 칸의 상용구인지 확인한다."
+                                        if share >= 0.7 else ""))
     print()
     for rid, where in hits:
         print(f"  {rid}  ({', '.join(where)})")
